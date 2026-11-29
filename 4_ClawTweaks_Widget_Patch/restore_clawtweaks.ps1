@@ -10,18 +10,6 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# 0. Check / Request Administrator privileges
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) {
-    Write-Host "Requesting Administrator privileges..." -ForegroundColor Yellow
-    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
-    if ($CustomHelperPath) {
-        $argv += @('-CustomHelperPath', "`"$CustomHelperPath`"")
-    }
-    Start-Process powershell.exe -Verb RunAs -ArgumentList $argv
-    exit
-}
-
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " ClawTweaks Helper Restore to Original" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
@@ -64,17 +52,22 @@ if (-not (Test-Path $restoreSource)) {
 
 Write-Host "[*] Stopping running helper processes..." -ForegroundColor Yellow
 try {
+    schtasks /End /TN "\ClawTweaks\ClawTweaksHelper" 2>$null | Out-Null
+} catch {}
+try {
     $tasks = Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" }
     foreach ($t in $tasks) {
         Stop-ScheduledTask -InputObject $t -ErrorAction SilentlyContinue
     }
-    Start-Sleep -Milliseconds 800
 } catch {}
 
-$procs = Get-Process -Name "XboxGamingBarHelper" -ErrorAction SilentlyContinue
-if ($procs) {
+$stopWait = 10
+while ($stopWait -gt 0) {
+    $procs = Get-Process -Name "XboxGamingBarHelper" -ErrorAction SilentlyContinue
+    if (-not $procs) { break }
     $procs | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 800
+    Start-Sleep -Milliseconds 400
+    $stopWait--
 }
 
 Write-Host "[+] Restoring original file from $restoreSource..." -ForegroundColor Green
@@ -84,20 +77,30 @@ if ($stockMsixPath) {
 }
 
 Write-Host "[*] Restarting ClawTweaks helper..." -ForegroundColor Yellow
+$started = $false
 try {
-    $tasks = Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" }
-    if ($tasks) {
-        foreach ($t in $tasks) {
-            Start-ScheduledTask -InputObject $t -ErrorAction SilentlyContinue
+    schtasks /Run /TN "\ClawTweaks\ClawTweaksHelper" 2>$null | Out-Null
+    $started = $true
+} catch {}
+
+if (-not $started) {
+    try {
+        $tasks = Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" }
+        if ($tasks) {
+            foreach ($t in $tasks) {
+                Start-ScheduledTask -InputObject $t -ErrorAction SilentlyContinue
+            }
+            $started = $true
         }
-    } else {
-        Start-Process -FilePath $helperPath
-    }
-} catch {
-    Start-Process -FilePath $helperPath
+    } catch {}
 }
 
-Get-Process -Name "GameBar", "XboxGamingBar" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+if (-not $started) {
+    Start-Process -FilePath $helperPath
+}
+Start-Sleep -Milliseconds 800
+
+Get-Process -Name "GameBar", "XboxGamingBar", "GameBarFTServer" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " RESTORE COMPLETED! Original helper is restored." -ForegroundColor Green

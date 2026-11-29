@@ -206,17 +206,22 @@ if (-not $helperPath) {
 
         # Stop running helper processes
         try {
+            schtasks /End /TN "\ClawTweaks\ClawTweaksHelper" 2>$null | Out-Null
+        } catch {}
+        try {
             $tasks = Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" }
             foreach ($t in $tasks) {
                 Stop-ScheduledTask -InputObject $t -ErrorAction SilentlyContinue
             }
-            Start-Sleep -Milliseconds 600
         } catch {}
 
-        $procs = Get-Process -Name "XboxGamingBarHelper" -ErrorAction SilentlyContinue
-        if ($procs) {
+        $stopWait = 10
+        while ($stopWait -gt 0) {
+            $procs = Get-Process -Name "XboxGamingBarHelper" -ErrorAction SilentlyContinue
+            if (-not $procs) { break }
             $procs | Stop-Process -Force -ErrorAction SilentlyContinue
-            Start-Sleep -Milliseconds 600
+            Start-Sleep -Milliseconds 400
+            $stopWait--
         }
 
         # Determine clean source and update backup
@@ -329,21 +334,32 @@ if (-not $helperPath) {
                 Write-Host "[+] ClawTweaks helper patched with 1600x1000 and 1536x960!" -ForegroundColor Green
 
                 # Restart helper
+                Write-Host "[*] Starting ClawTweaks helper..." -ForegroundColor Yellow
+                $started = $false
                 try {
-                    $tasks = Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" }
-                    if ($tasks) {
-                        foreach ($t in $tasks) {
-                            Start-ScheduledTask -InputObject $t -ErrorAction SilentlyContinue
+                    schtasks /Run /TN "\ClawTweaks\ClawTweaksHelper" 2>$null | Out-Null
+                    $started = $true
+                } catch {}
+
+                if (-not $started) {
+                    try {
+                        $tasks = Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" }
+                        if ($tasks) {
+                            foreach ($t in $tasks) {
+                                Start-ScheduledTask -InputObject $t -ErrorAction SilentlyContinue
+                            }
+                            $started = $true
                         }
-                    } else {
-                        Start-Process -FilePath $helperPath
-                    }
-                } catch {
-                    Start-Process -FilePath $helperPath
+                    } catch {}
                 }
 
+                if (-not $started) {
+                    Start-Process -FilePath $helperPath
+                }
+                Start-Sleep -Milliseconds 800
+
                 # Refresh Game Bar
-                Get-Process -Name "GameBar", "XboxGamingBar" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                Get-Process -Name "GameBar", "XboxGamingBar", "GameBarFTServer" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
                 Write-Host "[+] ClawTweaks and Xbox Game Bar restarted!" -ForegroundColor Green
             }
         }

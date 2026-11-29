@@ -73,10 +73,20 @@ foreach ($pkg in $packages) {
     if (Test-Path $restoreSource) {
         Write-Host "[*] Restoring original ClawTweaks helper from $restoreSource..." -ForegroundColor Yellow
         try {
+            schtasks /End /TN "\ClawTweaks\ClawTweaksHelper" 2>$null | Out-Null
+        } catch {}
+        try {
             Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" } | Stop-ScheduledTask -ErrorAction SilentlyContinue
         } catch {}
-        Get-Process -Name "XboxGamingBarHelper" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Milliseconds 600
+
+        $stopWait = 10
+        while ($stopWait -gt 0) {
+            $procs = Get-Process -Name "XboxGamingBarHelper" -ErrorAction SilentlyContinue
+            if (-not $procs) { break }
+            $procs | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 400
+            $stopWait--
+        }
 
         Copy-Item -Path $restoreSource -Destination $helper -Force
         if ($stockMsixPath) {
@@ -84,11 +94,23 @@ foreach ($pkg in $packages) {
         }
         Write-Host "[+] ClawTweaks helper restored to factory original: OK" -ForegroundColor Green
 
+        $started = $false
         try {
-            Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" } | Start-ScheduledTask -ErrorAction SilentlyContinue
-        } catch {
+            schtasks /Run /TN "\ClawTweaks\ClawTweaksHelper" 2>$null | Out-Null
+            $started = $true
+        } catch {}
+
+        if (-not $started) {
+            try {
+                Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" } | Start-ScheduledTask -ErrorAction SilentlyContinue
+                $started = $true
+            } catch {}
+        }
+
+        if (-not $started) {
             Start-Process -FilePath $helper
         }
+        Start-Sleep -Milliseconds 800
         Get-Process -Name "GameBar", "XboxGamingBar", "GameBarFTServer" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
 }

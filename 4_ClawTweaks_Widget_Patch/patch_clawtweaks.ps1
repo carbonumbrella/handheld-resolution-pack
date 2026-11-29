@@ -18,18 +18,6 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# 0. Check / Request Administrator privileges
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) {
-    Write-Host "Requesting Administrator privileges..." -ForegroundColor Yellow
-    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
-    if ($CustomHelperPath) {
-        $argv += @('-CustomHelperPath', "`"$CustomHelperPath`"")
-    }
-    Start-Process powershell.exe -Verb RunAs -ArgumentList $argv
-    exit
-}
-
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " ClawTweaks 1600x1000 & 1536x960 Support Patcher" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
@@ -76,17 +64,22 @@ if (-not (Test-Path $cecilPath)) {
 # 3. Stop running helper process and scheduled task
 Write-Host "[*] Stopping running helper processes..." -ForegroundColor Yellow
 try {
+    schtasks /End /TN "\ClawTweaks\ClawTweaksHelper" 2>$null | Out-Null
+} catch {}
+try {
     $tasks = Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" }
     foreach ($t in $tasks) {
         Stop-ScheduledTask -InputObject $t -ErrorAction SilentlyContinue
     }
-    Start-Sleep -Milliseconds 800
 } catch {}
 
-$procs = Get-Process -Name "XboxGamingBarHelper" -ErrorAction SilentlyContinue
-if ($procs) {
+$stopWait = 10
+while ($stopWait -gt 0) {
+    $procs = Get-Process -Name "XboxGamingBarHelper" -ErrorAction SilentlyContinue
+    if (-not $procs) { break }
     $procs | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 800
+    Start-Sleep -Milliseconds 400
+    $stopWait--
 }
 
 # 4. Determine clean source and update backup
@@ -226,19 +219,28 @@ Write-Host "[+] Successfully patched $helperPath!" -ForegroundColor Green
 
 # 6. Restart helper service
 Write-Host "[*] Starting ClawTweaks helper..." -ForegroundColor Yellow
+$started = $false
 try {
-    $tasks = Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" }
-    if ($tasks) {
-        foreach ($t in $tasks) {
-            Start-ScheduledTask -InputObject $t -ErrorAction SilentlyContinue
+    schtasks /Run /TN "\ClawTweaks\ClawTweaksHelper" 2>$null | Out-Null
+    $started = $true
+} catch {}
+
+if (-not $started) {
+    try {
+        $tasks = Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" }
+        if ($tasks) {
+            foreach ($t in $tasks) {
+                Start-ScheduledTask -InputObject $t -ErrorAction SilentlyContinue
+            }
+            $started = $true
         }
-        Start-Sleep -Milliseconds 1000
-    } else {
-        Start-Process -FilePath $helperPath
-    }
-} catch {
+    } catch {}
+}
+
+if (-not $started) {
     Start-Process -FilePath $helperPath
 }
+Start-Sleep -Milliseconds 800
 
 # 7. Restart Game Bar to refresh UI widgets
 Write-Host "[*] Refreshing Xbox Game Bar..." -ForegroundColor Yellow
