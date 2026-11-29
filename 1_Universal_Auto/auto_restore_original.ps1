@@ -54,28 +54,42 @@ if (-not $restarted) {
 
 Write-Host "[+] Factory display EDID restored: OK" -ForegroundColor Green
 
-# 4. Check and restore ClawTweaks helper from backup
+# 4. Check and restore ClawTweaks helper from MSIX stock or backup
+$stockMsixPath = $null
+$msixPkg = Get-AppxPackage -Name "MSIClaw.ClawTweaks" -ErrorAction SilentlyContinue
+if ($msixPkg -and $msixPkg.InstallLocation) {
+    $msixCandidate = Join-Path $msixPkg.InstallLocation "XboxGamingBarHelper\XboxGamingBarHelper.exe"
+    if (Test-Path $msixCandidate) {
+        $stockMsixPath = $msixCandidate
+        Write-Host "[+] Found pristine MSIX package source: $stockMsixPath" -ForegroundColor Green
+    }
+}
+
 $packages = Get-ChildItem -Path "$env:LOCALAPPDATA\Packages" -Filter "*ClawTweaks*" -Directory -ErrorAction SilentlyContinue
 foreach ($pkg in $packages) {
     $helper = Join-Path $pkg.FullName "LocalCache\ClawTweaks\Helper\XboxGamingBarHelper.exe"
     $backup = "$helper.original.bak"
-    if (Test-Path $backup) {
-        Write-Host "[*] Restoring original ClawTweaks helper..." -ForegroundColor Yellow
+    $restoreSource = if ($stockMsixPath) { $stockMsixPath } else { $backup }
+    if (Test-Path $restoreSource) {
+        Write-Host "[*] Restoring original ClawTweaks helper from $restoreSource..." -ForegroundColor Yellow
         try {
             Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" } | Stop-ScheduledTask -ErrorAction SilentlyContinue
         } catch {}
         Get-Process -Name "XboxGamingBarHelper" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 600
 
-        Copy-Item -Path $backup -Destination $helper -Force
-        Write-Host "[+] ClawTweaks helper restored from backup: OK" -ForegroundColor Green
+        Copy-Item -Path $restoreSource -Destination $helper -Force
+        if ($stockMsixPath) {
+            Copy-Item -Path $stockMsixPath -Destination $backup -Force
+        }
+        Write-Host "[+] ClawTweaks helper restored to factory original: OK" -ForegroundColor Green
 
         try {
             Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" } | Start-ScheduledTask -ErrorAction SilentlyContinue
         } catch {
             Start-Process -FilePath $helper
         }
-        Get-Process -Name "GameBar", "XboxGamingBar" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Get-Process -Name "GameBar", "XboxGamingBar", "GameBarFTServer" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
 }
 

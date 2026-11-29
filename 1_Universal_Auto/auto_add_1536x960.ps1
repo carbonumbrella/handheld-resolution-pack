@@ -193,6 +193,17 @@ if (-not $helperPath) {
         $helperDir = Split-Path -Parent $helperPath
         $backupPath = "$helperPath.original.bak"
 
+        # Locate pristine stock binary from current MSIX package
+        $stockMsixPath = $null
+        $msixPkg = Get-AppxPackage -Name "MSIClaw.ClawTweaks" -ErrorAction SilentlyContinue
+        if ($msixPkg -and $msixPkg.InstallLocation) {
+            $msixCandidate = Join-Path $msixPkg.InstallLocation "XboxGamingBarHelper\XboxGamingBarHelper.exe"
+            if (Test-Path $msixCandidate) {
+                $stockMsixPath = $msixCandidate
+                Write-Host "[+] Found pristine MSIX package source: $stockMsixPath" -ForegroundColor Green
+            }
+        }
+
         # Stop running helper processes
         try {
             $tasks = Get-ScheduledTask | Where-Object { $_.TaskName -eq "ClawTweaksHelper" }
@@ -208,16 +219,24 @@ if (-not $helperPath) {
             Start-Sleep -Milliseconds 600
         }
 
-        # Backup original if not already existing
-        if (-not (Test-Path $backupPath)) {
-            Write-Host "[+] Creating ClawTweaks original backup: $backupPath" -ForegroundColor Green
-            Copy-Item -Path $helperPath -Destination $backupPath -Force
+        # Determine clean source and update backup
+        $sourcePath = $null
+        if ($stockMsixPath) {
+            $sourcePath = $stockMsixPath
+            Write-Host "[+] Updating backup from current MSIX package source..." -ForegroundColor Green
+            Copy-Item -Path $stockMsixPath -Destination $backupPath -Force
+        } else {
+            if (Test-Path $backupPath) {
+                $sourcePath = $backupPath
+            } else {
+                $sourcePath = $helperPath
+                Write-Host "[+] Creating ClawTweaks original backup: $backupPath" -ForegroundColor Green
+                Copy-Item -Path $helperPath -Destination $backupPath -Force
+            }
         }
 
         # Load Cecil
         Add-Type -Path $cecilFound
-
-        $sourcePath = if (Test-Path $backupPath) { $backupPath } else { $helperPath }
         $bytes = [System.IO.File]::ReadAllBytes($sourcePath)
         $ms = [System.IO.MemoryStream]::new($bytes)
         $assembly = [Mono.Cecil.AssemblyDefinition]::ReadAssembly($ms)

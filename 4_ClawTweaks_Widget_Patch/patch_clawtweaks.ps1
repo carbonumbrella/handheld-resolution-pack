@@ -18,6 +18,18 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# 0. Check / Request Administrator privileges
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) {
+    Write-Host "Requesting Administrator privileges..." -ForegroundColor Yellow
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
+    if ($CustomHelperPath) {
+        $argv += @('-CustomHelperPath', "`"$CustomHelperPath`"")
+    }
+    Start-Process powershell.exe -Verb RunAs -ArgumentList $argv
+    exit
+}
+
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " ClawTweaks 1600x1000 & 1536x960 Support Patcher" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
@@ -43,6 +55,17 @@ if (-not $helperPath -or -not (Test-Path $helperPath)) {
 $helperDir = Split-Path -Parent $helperPath
 Write-Host "[+] Target helper: $helperPath" -ForegroundColor Green
 
+# Locate pristine stock binary from current MSIX package
+$stockMsixPath = $null
+$msixPkg = Get-AppxPackage -Name "MSIClaw.ClawTweaks" -ErrorAction SilentlyContinue
+if ($msixPkg -and $msixPkg.InstallLocation) {
+    $msixCandidate = Join-Path $msixPkg.InstallLocation "XboxGamingBarHelper\XboxGamingBarHelper.exe"
+    if (Test-Path $msixCandidate) {
+        $stockMsixPath = $msixCandidate
+        Write-Host "[+] Found pristine MSIX package source: $stockMsixPath" -ForegroundColor Green
+    }
+}
+
 # 2. Check Mono.Cecil.dll dependency
 $cecilPath = Join-Path $PSScriptRoot "Mono.Cecil.dll"
 if (-not (Test-Path $cecilPath)) {
@@ -66,21 +89,27 @@ if ($procs) {
     Start-Sleep -Milliseconds 800
 }
 
-# 4. Create backup of original binary if not already present
+# 4. Determine clean source and update backup
 $backupPath = "$helperPath.original.bak"
-if (-not (Test-Path $backupPath)) {
-    Write-Host "[+] Creating original backup: $backupPath" -ForegroundColor Green
-    Copy-Item -Path $helperPath -Destination $backupPath -Force
+$sourcePath = $null
+
+if ($stockMsixPath) {
+    $sourcePath = $stockMsixPath
+    Write-Host "[+] Updating backup from current MSIX package source..." -ForegroundColor Green
+    Copy-Item -Path $stockMsixPath -Destination $backupPath -Force
 } else {
-    Write-Host "[i] Backup already exists: $backupPath" -ForegroundColor Gray
+    if (Test-Path $backupPath) {
+        $sourcePath = $backupPath
+    } else {
+        $sourcePath = $helperPath
+        Write-Host "[+] Creating original backup: $backupPath" -ForegroundColor Green
+        Copy-Item -Path $helperPath -Destination $backupPath -Force
+    }
 }
 
 # 5. Load Mono.Cecil and perform assembly patch via MemoryStream
 Write-Host "[*] Inspecting assembly metadata..." -ForegroundColor Yellow
 Add-Type -Path $cecilPath
-
-# If currently patched, we can read from backup to always produce a clean array
-$sourcePath = if (Test-Path $backupPath) { $backupPath } else { $helperPath }
 $bytes = [System.IO.File]::ReadAllBytes($sourcePath)
 $ms = [System.IO.MemoryStream]::new($bytes)
 $assembly = [Mono.Cecil.AssemblyDefinition]::ReadAssembly($ms)
@@ -213,7 +242,7 @@ try {
 
 # 7. Restart Game Bar to refresh UI widgets
 Write-Host "[*] Refreshing Xbox Game Bar..." -ForegroundColor Yellow
-Get-Process -Name "GameBar", "XboxGamingBar" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-Process -Name "GameBar", "XboxGamingBar", "GameBarFTServer" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " SUCCESS! 1600x1000 & 1536x960 are now available in ClawTweaks." -ForegroundColor Green
